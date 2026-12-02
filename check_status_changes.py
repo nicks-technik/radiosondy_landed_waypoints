@@ -553,6 +553,9 @@ def main() -> int:
     tracked_before = set(state["sondes"])
     records = watched_sondes(password, state)
 
+    # Detect sondes whose tracker mail was deleted from the inbox
+    removed = tracked_before - set(records.keys())
+
     notified = 0
     details: dict[str, tuple[str | None, str | None, str, str]] = {}
     for sonde in sorted(records):
@@ -580,10 +583,16 @@ def main() -> int:
             new_rows = []
         state["sondes"][sonde]["rows"] = rows
 
-        if not new_rows:
+        if not new_rows and not removed:
             continue
 
+        # Include removed sondes in the overview
+        if removed:
+            for sonde in sorted(removed):
+                state["sondes"].setdefault(sonde, {"rows": []})
+
         overview = [
+
             (watched, *details.get(watched, (None, None, "-", "-")))
             for watched in sorted(state["sondes"])
         ]
@@ -606,6 +615,46 @@ def main() -> int:
         notified += 1
         if not args.quiet:
             print(f"{sonde}: {len(new_rows)} new status change(s) -> {RECIPIENT}")
+
+    # After the loop: send email if only removed sondes were detected
+    if removed and not args.dry_run:
+        # Rebuild overview including removed sondes
+        for sonde in sorted(removed):
+            state["sondes"].setdefault(sonde, {"rows": []})
+        overview = [
+            (watched, *details.get(watched, (None, None, "-", "-")))
+            for watched in sorted(state["sondes"])
+        ]
+        subject = "[Radiosondy] Uberwachte Sonden aktualisiert"
+        lines = [
+            "Die folgenden Sonden wurden aus dem Tracker entfernt (Mail geloscht aus dem Postfach):",
+            "",
+        ]
+        for sonde in sorted(removed):
+            lines.append(f"  {sonde}")
+        lines += [
+            "",
+            "Details bitte auf der obigen Seite prufen.",
+            "",
+            "-- via radiosondy-status (Hermes)",
+        ]
+        html_parts = [
+            "<p>Die folgenden Sonden wurden aus dem Tracker entfernt (Mail geloscht aus dem Postfach):</p>",
+        ]
+        for sonde in sorted(removed):
+            html_parts.append(f"<p>• {sonde}</p>")
+        html_parts.append(
+            "<p>Details bitte auf der obigen Seite prufen.</p>"
+        )
+        html_parts.append("<p>-- via radiosondy-status (Hermes)</p>")
+        msg = _finish_message(subject, lines, html_parts)
+        try:
+            send_message(msg, password)
+            notified += 1
+            logger.info("Removed-%d sondes email sent to %s", len(removed), RECIPIENT)
+        except (smtplib.SMTPException, OSError) as exc:
+            logger.error("Failed to send removed sondes email: %s", exc)
+            telegram_alert(f"❌ radiosondy-status: removed sondes notification failed: {exc}")
 
     if not args.dry_run:
         save_state(state)
