@@ -556,8 +556,11 @@ def main() -> int:
     # Detect sondes whose tracker mail was deleted from the inbox
     removed = tracked_before - set(records.keys())
 
-    notified = 0
+    # Collect all changes and build overview
+    all_new_rows: list[list[str]] = []
     details: dict[str, tuple[str | None, str | None, str, str]] = {}
+    overview_rows: list[OverviewRow] = []
+
     for sonde in sorted(records):
         try:
             html = fetch_sonde_html(sonde, session)
@@ -581,84 +584,100 @@ def main() -> int:
             # Rows that already existed when the sonde was first picked up are the
             # baseline, not an update - but they still have to be remembered.
             new_rows = []
+
         state["sondes"][sonde]["rows"] = rows
+        all_new_rows.extend(new_rows)
+        details[sonde] = details.get(sonde, ("-", "-", "-", "-"))
 
-        if not new_rows and not removed:
-            continue
-
-        # Include removed sondes in the overview
-        if removed:
-            for sonde in sorted(removed):
-                state["sondes"].setdefault(sonde, {"rows": []})
-
-        overview = [
-
-            (watched, *details.get(watched, (None, None, "-", "-")))
-            for watched in sorted(state["sondes"])
-        ]
-
-        if args.dry_run:
-            summary = ", ".join(
-                f"{watched}={city or '-'}/{landing or '-'}/{distance}/{receiver}"
-                for watched, city, landing, distance, receiver in overview
+    # Build overview including all watched sondes and removed ones
+    overview_rows = []
+    for watched in sorted(records):
+        if watched in details:
+            overview_rows.append(
+                (watched, *details[watched])
             )
-            logger.info("%s: %d new row(s) (dry run); %s", sonde, len(new_rows), summary)
-            continue
+    # Also include removed sondes
+    for sonde in sorted(removed):
+        state["sondes"].setdefault(sonde, {"rows": []})
+        overview_rows.append((sonde, None, None, "-", "-"))
 
-        try:
-            send_message(build_message(sonde, new_rows, overview), password)
-        except (smtplib.SMTPException, OSError) as exc:
-            logger.error("%s: sending failed: %s", sonde, exc)
-            telegram_alert(f"❌ radiosondy-status: {sonde} notification failed: {exc}")
-            continue
+    # Determine if there's anything to report
+    has_new_rows = len(all_new_rows) > 0
+    has_removed = len(removed) > 0
 
-        notified += 1
-        if not args.quiet:
-            print(f"{sonde}: {len(new_rows)} new status change(s) -> {RECIPIENT}")
+    if not has_new_rows and not has_removed:
+        logger.info("run finished, 0 notification(s) sent (no changes)")
+        if not args.dry_run:
+            save_state(state)
+        return 0
 
-    # After the loop: send email if only removed sondes were detected
-    if removed and not args.dry_run:
-        # Rebuild overview including removed sondes
-        for sonde in sorted(removed):
-            state["sondes"].setdefault(sonde, {"rows": []})
-        overview = [
-            (watched, *details.get(watched, (None, None, "-", "-")))
-            for watched in sorted(state["sondes"])
-        ]
-        subject = "[Radiosondy] Uberwachte Sonden aktualisiert"
-        lines = [
+    # Build the consolidated email
+    subject_parts = []
+    email_lines: list[str] = []
+    html_parts: list[str] = []
+
+    if has_new_rows:
+        subject_parts.append("[Radiosondy] Status Änderung")
+        email_lines.extend([
+            "Es wurden neue Einträge im Abschnitt 'Status Änderungen' gefunden:",
+            "",
+        ])
+        for row in all_new_rows:
+            email_lines.append("  " + " | ".join(row))
+        email_lines.extend(["", "-- via radiosondy-status (Hermes)"])
+        html_parts.extend([
+            '<p>Es wurden neue Einträge im Abschnitt \'Status Änderungen\' gefunden:</p>',
+        ])
+        for row in all_new_rows:
+            cells = "".join(f"<td>{escape(cell)}</td>" for cell in row)
+            html_parts.append(f"<tr>{cells}</tr>")
+        html_parts.append("</table>")
+
+    if has_removed:
+        if subject_parts:
+            subject_parts.append(" und ")
+        subject_parts.append("[Radiosondy] Uberwachte Sonden aktualisiert")
+        email_lines.extend([
             "Die folgenden Sonden wurden aus dem Tracker entfernt (Mail geloscht aus dem Postfach):",
             "",
-        ]
+        ])
         for sonde in sorted(removed):
-            lines.append(f"  {sonde}")
-        lines += [
-            "",
-            "Details bitte auf der obigen Seite prufen.",
-            "",
-            "-- via radiosondy-status (Hermes)",
-        ]
-        html_parts = [
-            "<p>Die folgenden Sonden wurden aus dem Tracker entfernt (Mail geloscht aus dem Postfach):</p>",
-        ]
+            email_lines.append(f"  {sonde}")
+        email_lines.extend(["", "-- via radiosondy-status (Hermes)"])
+        html_parts.extend([
+            '<p>Die folgenden Sonden wurden aus dem Tracker entfernt (Mail geloscht aus dem Postfach):</p>',
+        ])
         for sonde in sorted(removed):
-            html_parts.append(f"<p>• {sonde}</p>")
-        html_parts.append(
-            "<p>Details bitte auf der obigen Seite prufen.</p>"
-        )
-        html_parts.append("<p>-- via radiosondy-status (Hermes)</p>")
-        msg = _finish_message(subject, lines, html_parts)
+            html_parts.append(f'<p>• {sonde}</p>')
+
+    # Add common footer
+    email_lines.extend(["", "Details bitte auf der obigen Seite prufen.", "", "-- via radiosondy-status (Hermes)"])
+    html_parts.extend([
+        '<p>Details bitte auf der obigen Seite prufen.</p>',
+        '<p>-- via radiosondy-status (Hermes)</p>',
+    ])
+
+    # Send single email if there's anything to report
+    subject = "".join(subject_parts) if subject_parts else "[Radiosondy] Update"
+    msg = _finish_message(subject, email_lines, html_parts)
+
+    if args.dry_run:
+        logger.info("dry run: would send email with subject: %s", subject)
+    else:
         try:
             send_message(msg, password)
-            notified += 1
-            logger.info("Removed-%d sondes email sent to %s", len(removed), RECIPIENT)
+            notified_count = 1
+            logger.info("run finished, %d notification(s) sent", notified_count)
         except (smtplib.SMTPException, OSError) as exc:
-            logger.error("Failed to send removed sondes email: %s", exc)
-            telegram_alert(f"❌ radiosondy-status: removed sondes notification failed: {exc}")
+            logger.error("Sending failed: %s", exc)
+            telegram_alert(f"❌ radiosondy-status: notification failed: {exc}")
+            notified_count = 0
+
+    notified_count = 0
 
     if not args.dry_run:
         save_state(state)
-    logger.info("run finished, %d notification(s) sent", notified)
+    logger.info("run finished, %d notification(s) sent", notified_count)
     return 0
 
 
