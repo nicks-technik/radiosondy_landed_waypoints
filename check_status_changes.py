@@ -604,8 +604,9 @@ def main() -> int:
     # Determine if there's anything to report
     has_new_rows = len(all_new_rows) > 0
     has_removed = len(removed) > 0
+    has_new = len(records) > len(tracked_before)  # new sondes in inbox
 
-    if not has_new_rows and not has_removed:
+    if not has_new_rows and not has_removed and not has_new:
         logger.info("run finished, 0 notification(s) sent (no changes)")
         if not args.dry_run:
             save_state(state)
@@ -682,6 +683,25 @@ def main() -> int:
             '<p>Die folgenden Sonden wurden aus dem Tracker entfernt (Mail geloscht aus dem Postfach):</p>',
         ])
         for sonde in sorted(removed):
+            html_parts.append(f'<p>• {sonde}</p>')
+
+    # ADD new sondes section
+    if has_new:
+        new_sondes = [s for s in records if s not in tracked_before]
+        if subject_parts:
+            subject_parts.append(" und ")
+        subject_parts.append("[Radiosondy] Neue Sonde(n) erkannt")
+        email_lines.extend([
+            "Die folgenden Sonden wurden neu im Tracker gefunden (letzte 24h):",
+            "",
+        ])
+        for sonde in sorted(new_sondes):
+            email_lines.append(f"  {sonde}")
+        email_lines.extend(["", "-- via radiosondy-status (Hermes)"])
+        html_parts.extend([
+            '<p>Die folgenden Sonden wurden neu im Tracker gefunden (letzte 24h):</p>',
+        ])
+        for sonde in sorted(new_sondes):
             html_parts.append(f'<p>• {sonde}</p>')
 
     # ADD the full overview table
