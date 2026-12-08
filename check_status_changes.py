@@ -611,6 +611,40 @@ def main() -> int:
             save_state(state)
         return 0
 
+    # Build the full overview table of ALL watched sondes
+    overview_table_lines: list[str] = []
+    overview_table_html: list[str] = []
+    if records:
+        ordered = sorted(records, key=lambda s: details.get(s, ("", "", "-", "-"))[1] or "", reverse=True)
+        overview_table_lines.append("")
+        overview_table_lines.append(f"Alle überwachten Sonden ({len(ordered)}):")
+        overview_table_lines.append("")
+        overview_table_html.append("<p><b>Alle überwachten Sonden ({len(ordered)}):</b></p>")
+        overview_table_html.append('<table border="0" cellpadding="4" cellspacing="0">')
+        overview_table_html.append(
+            "<tr><th>Sonde</th><th>Nächste Stadt</th><th>Landung</th>"
+            "<th>Entfernung vom QTH</th><th>Empfänger</th></tr>"
+        )
+        for watched in ordered:
+            det = details.get(watched, ("", "", "-", "-"))
+            city, landing, distance, receiver = det[0], det[1], det[2], det[3]
+            url = SONDE_PAGE_URL.format(sonde=watched)
+            overview_table_lines.append(
+                f"  {watched} | {city or '-'} | Landung: {landing or '-'}"
+                f" | {distance} | {receiver} | {url}"
+            )
+            overview_table_html.append(
+                f'<tr><td><a href="{url}">{watched}</a></td>'
+                f'<td>{escape(city or "-")}</td>'
+                f'<td>{escape(landing or "-")}</td>'
+                f'<td>{escape(distance)}</td>'
+                f'<td>{escape(receiver)}</td></tr>'
+            )
+        overview_table_html.append("</table>")
+        overview_table_lines.append("")
+        overview_table_lines.append("-- via radiosondy-status (Hermes)")
+        overview_table_html.append("<p>-- via radiosondy-status (Hermes)</p>")
+
     # Build the consolidated email
     subject_parts = []
     email_lines: list[str] = []
@@ -649,6 +683,11 @@ def main() -> int:
         ])
         for sonde in sorted(removed):
             html_parts.append(f'<p>• {sonde}</p>')
+
+    # ADD the full overview table
+    if overview_table_lines:
+        email_lines.extend(overview_table_lines)
+        html_parts.extend(overview_table_html)
 
     # Add common footer
     email_lines.extend(["", "Details bitte auf der obigen Seite prufen.", "", "-- via radiosondy-status (Hermes)"])
