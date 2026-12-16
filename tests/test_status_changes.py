@@ -269,6 +269,36 @@ def test_first_pickup_rows_are_saved_as_baseline(tmp_path, monkeypatch):
     assert main() == 0
 
 
+def test_daily_email_renders_count_without_footer(tmp_path, monkeypatch):
+    state_file = tmp_path / "state.json"
+    state_file.write_text(json.dumps({"sondes": {
+        "D23029639": {"rows": []}, "D23034927": {"rows": []},
+    }}))
+    monkeypatch.setattr("check_status_changes.STATE_FILE", state_file)
+    monkeypatch.setattr("check_status_changes.read_app_password", lambda: "pw")
+    monkeypatch.setattr("check_status_changes.find_announced_mails", lambda pw: [
+        {"sonde": sonde, "message_id": sonde, "distance": None, "receiver": None}
+        for sonde in ("D23029639", "D23032007", "D23032096")
+    ])
+    monkeypatch.setattr("check_status_changes.fetch_sonde_html", lambda sonde, session: TABLE_HTML)
+    monkeypatch.setattr("check_status_changes.fetch_landing_time", lambda sonde, session: None)
+    sent = []
+    monkeypatch.setattr("check_status_changes.send_message", lambda msg, pw: sent.append(msg))
+    monkeypatch.setattr(sys, "argv", ["check_status_changes.py"])
+
+    assert main() == 0
+    assert len(sent) == 1
+    assert "Status Änderung" in sent[0]["Subject"]
+    assert "Uberwachte Sonden aktualisiert" in sent[0]["Subject"]
+    assert "Neue Sonde(n)" in sent[0]["Subject"]
+    for subtype in ("html", "plain"):
+        body = sent[0].get_body(preferencelist=(subtype,)).get_content()
+        assert "Alle überwachten Sonden (3):" in body
+        assert "{len(ordered)}" not in body
+        assert "Details bitte auf der obigen Seite" not in body
+        assert "via radiosondy-status (Hermes)" not in body
+
+
 def test_parse_tracker_receiver():
     text = "Liebe(r) Nick Horn (nicklmhf) Es befindet sich eine Sonde in der Nähe Deines QTHs!"
     assert parse_tracker_receiver(text) == "nicklmhf"

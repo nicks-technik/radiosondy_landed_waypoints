@@ -94,12 +94,12 @@ stays silent when nothing changed.
 
 *   **Source of sonde numbers:** every message from `tracker@radiosondy.info` in the Gmail inbox
     (`nick2faktor@gmail.com`), sonde number taken from the subject line.
-*   **Trigger:** a table row that was not there on the previous run. Rows a sonde already had
-    when it was first picked up are its baseline, not an update.
+*   **Trigger:** a new status row, a sonde leaving the inbox, or an increase in the number of
+    watched sondes. Rows a sonde already had when first picked up are its baseline, not an update.
 *   **Check:** the `Status Changes` table on `https://radiosondy.info/sonde_archive.php?sondenumber=<ID>`.
-*   **Notification:** one e-mail per sonde to `radiosonde@hornick.de`, subject
-    `[Radiosondy] <ID> Status Änderung: <STATUS>`, body contains the link, the sonde number and
-    the new rows.
+*   **Notification:** one consolidated e-mail per run with changes to `radiosonde@hornick.de`.
+    The HTML and plain-text parts both show the current watched-sonde count when the overview
+    is present, and neither part adds a footer or signature.
 *   **Overview:** every notification also lists all watched sondes with their nearest city,
     predicted landing time, the distance from your QTH and the receiver of the tracker mail,
     e.g. `D23029639 | Schönau (DE) | Landung: 2026-11-17 13:15 UTC | 34.3 km · 51° NE | nicklmhf`.
@@ -114,12 +114,7 @@ stays silent when nothing changed.
 *   **Links:** the mail is sent as plain text + HTML; in the HTML part the sonde number links to
     `https://radiosondy.info/sonde_archive.php?sondenumber=<ID>` (the plain text part carries the
     same URLs).
-*   **Waypoint ZIP:** every notification carries `radiosondy_waypoints_<date>.zip` with a single
-    merged GPX inside (`radiosondy_waypoints_<date>.gpx`) holding the waypoints of **all** watched
-    sondes — last seen, predicted landing and radiosondy landing point — so one import covers
-    everything. The newest GPX per sonde is used, taken from `gpx/` (configurable via
-    `RADIOSONDY_GPX_DIR`). Sondes without a GPX file are simply missing from the merge; if no
-    watched sonde has one, the mail goes out without an attachment.
+*   **Attachments:** the consolidated daily e-mail does not attach a waypoint ZIP.
 *   **Schedule:** daily at 11:35 (Europe/Berlin) from the system crontab, `flock`-guarded:
 
     ```cron

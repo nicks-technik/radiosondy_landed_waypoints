@@ -383,15 +383,6 @@ def _finish_message(
     html_parts: list[str],
     attachment: tuple[str, bytes] | None = None,
 ) -> EmailMessage:
-    lines += [
-        "",
-        "Details bitte auf der obigen Seite prüfen.",
-        "",
-        "-- via radiosondy-status (Hermes)",
-    ]
-    html_parts.append("<p>Details bitte auf der obigen Seite prüfen.</p>")
-    html_parts.append("<p>-- via radiosondy-status (Hermes)</p>")
-
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = GMAIL_ADDRESS
@@ -620,7 +611,7 @@ def main() -> int:
         overview_table_lines.append("")
         overview_table_lines.append(f"Alle überwachten Sonden ({len(ordered)}):")
         overview_table_lines.append("")
-        overview_table_html.append("<p><b>Alle überwachten Sonden ({len(ordered)}):</b></p>")
+        overview_table_html.append(f"<p><b>Alle überwachten Sonden ({len(ordered)}):</b></p>")
         overview_table_html.append('<table border="0" cellpadding="4" cellspacing="0">')
         overview_table_html.append(
             "<tr><th>Sonde</th><th>Nächste Stadt</th><th>Landung</th>"
@@ -642,9 +633,6 @@ def main() -> int:
                 f'<td>{escape(receiver)}</td></tr>'
             )
         overview_table_html.append("</table>")
-        overview_table_lines.append("")
-        overview_table_lines.append("-- via radiosondy-status (Hermes)")
-        overview_table_html.append("<p>-- via radiosondy-status (Hermes)</p>")
 
     # Build the consolidated email
     subject_parts = []
@@ -659,7 +647,7 @@ def main() -> int:
         ])
         for row in all_new_rows:
             email_lines.append("  " + " | ".join(row))
-        email_lines.extend(["", "-- via radiosondy-status (Hermes)"])
+        email_lines.append("")
         html_parts.extend([
             '<p>Es wurden neue Einträge im Abschnitt \'Status Änderungen\' gefunden:</p>',
         ])
@@ -678,7 +666,7 @@ def main() -> int:
         ])
         for sonde in sorted(removed):
             email_lines.append(f"  {sonde}")
-        email_lines.extend(["", "-- via radiosondy-status (Hermes)"])
+        email_lines.append("")
         html_parts.extend([
             '<p>Die folgenden Sonden wurden aus dem Tracker entfernt (Mail geloscht aus dem Postfach):</p>',
         ])
@@ -697,7 +685,7 @@ def main() -> int:
         ])
         for sonde in sorted(new_sondes):
             email_lines.append(f"  {sonde}")
-        email_lines.extend(["", "-- via radiosondy-status (Hermes)"])
+        email_lines.append("")
         html_parts.extend([
             '<p>Die folgenden Sonden wurden neu im Tracker gefunden (letzte 24h):</p>',
         ])
@@ -708,13 +696,6 @@ def main() -> int:
     if overview_table_lines:
         email_lines.extend(overview_table_lines)
         html_parts.extend(overview_table_html)
-
-    # Add common footer
-    email_lines.extend(["", "Details bitte auf der obigen Seite prufen.", "", "-- via radiosondy-status (Hermes)"])
-    html_parts.extend([
-        '<p>Details bitte auf der obigen Seite prufen.</p>',
-        '<p>-- via radiosondy-status (Hermes)</p>',
-    ])
 
     # Send single email if there's anything to report
     subject = "".join(subject_parts) if subject_parts else "[Radiosondy] Update"
